@@ -2,7 +2,7 @@
 // blocks, by the occluder's tangent-space direction and its angular radius.
 //
 // A port of OccluderLookupTableGenerator.py from the CORTAO reference
-// implementation v1.0.1 by Daniel Isheden, https://github.com/theagentd/CORTAO,
+// implementation v1.0.3 by Daniel Isheden, https://github.com/theagentd/CORTAO,
 // MIT License (see LICENSE-cortao).
 /** Rays per pixel; one bit each in a lookup entry. */
 export const RAY_COUNT = 32;

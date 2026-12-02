@@ -1,6 +1,6 @@
 // CORTAO (Circular Occluder Ray-Traced Ambient Occlusion) as a TSL node.
 //
-// A port of the CORTAO reference implementation v1.0.1 by Daniel Isheden,
+// A port of the CORTAO reference implementation v1.0.3 by Daniel Isheden,
 // https://github.com/theagentd/CORTAO, MIT License, Copyright (c) 2026 Daniel
 // Isheden. The reference's notice: "Permission is hereby granted, free of
 // charge, to any person obtaining a copy of this software and associated
@@ -29,9 +29,9 @@ export const CORTAO_DEFAULTS = {
     maxScreenspaceRadiusHeightRatio: 0.2,
     maxSlopeCompensation: 4,
     backfaceThreshold: 0.5,
-    backfaceBoost: 0.5,
+    backfaceBoost: 0,
     filterDepthSensitivity: 512,
-    filterNormalSensitivity: 16,
+    filterNormalSensitivity: 128,
 };
 const DEFAULTS = CORTAO_DEFAULTS;
 /** The large filter's offsets; each is also sampled mirrored. */

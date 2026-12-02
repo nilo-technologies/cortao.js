@@ -1,6 +1,6 @@
 // CORTAO for three.js's WebGLRenderer (WebGL2).
 //
-// A fragment-shader port of the CORTAO reference implementation v1.0.1 by
+// A fragment-shader port of the CORTAO reference implementation v1.0.3 by
 // Daniel Isheden, https://github.com/theagentd/CORTAO (src/shaders/*.h and
 // src/CORTAOParameters.h). The reference is three compute passes; WebGL2 has no
 // compute, so each pass is a full-screen fragment pass here. Differences from
@@ -536,9 +536,9 @@ export const CORTAO_DEFAULTS = {
 	mipBias: -4,
 	maxSlopeCompensation: 4,
 	backfaceThreshold: 0.5,
-	backfaceBoost: 0.5,
+	backfaceBoost: 0,
 	filterDepthSensitivity: 512,
-	filterNormalSensitivity: 16,
+	filterNormalSensitivity: 128,
 	largeFilter: true,
 	filterSymmetry: true,
 };

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+Follows the CORTAO reference v1.0.3.
+
+- `backfaceBoost` defaults to 0 instead of 0.5: back-facing occluders no longer grow with slope, so thin geometry darkens less.
+- `filterNormalSensitivity` defaults to 128 instead of 16: the filter blurs less across pixels whose normals differ, so creases stay sharper.
+- The reference's v1.0.2 fix to `unprojectParamsW` with `flipY` changes nothing here: neither port takes that branch.
+
 ## 0.2.0
 
 - `CortaoNode` accumulates frames with a reprojected, depth-checked history (`temporalBlend`), and its noise changes every frame, so it stops crawling as the camera moves.

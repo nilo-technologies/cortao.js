@@ -3,7 +3,7 @@
 [CORTAO](https://github.com/theagentd/CORTAO) (Circular Occluder Ray-Traced Ambient Occlusion, by Daniel Isheden) for three.js: screen-space ambient occlusion that treats each depth sample as a circular occluder and tests it against 32 rays through a precomputed lookup table, instead of tracking horizons.
 
 ```bash
-pnpm add github:nilo-technologies/cortao.js#v0.1.0
+pnpm add github:nilo-technologies/cortao.js#v0.3.0
 ```
 
 | Import | Renderer |

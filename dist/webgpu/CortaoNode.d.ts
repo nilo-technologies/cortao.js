@@ -5,9 +5,9 @@ export declare const CORTAO_DEFAULTS: {
     readonly maxScreenspaceRadiusHeightRatio: 0.2;
     readonly maxSlopeCompensation: 4;
     readonly backfaceThreshold: 0.5;
-    readonly backfaceBoost: 0.5;
+    readonly backfaceBoost: 0;
     readonly filterDepthSensitivity: 512;
-    readonly filterNormalSensitivity: 16;
+    readonly filterNormalSensitivity: 128;
 };
 /**
  * Ambient occlusion from a scene pass's depth, as a texture whose red channel
