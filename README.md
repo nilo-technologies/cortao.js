@@ -3,7 +3,7 @@
 [CORTAO](https://github.com/theagentd/CORTAO) (Circular Occluder Ray-Traced Ambient Occlusion, by Daniel Isheden) for three.js: screen-space ambient occlusion that treats each depth sample as a circular occluder and tests it against 32 rays through a precomputed lookup table, instead of tracking horizons.
 
 ```bash
-pnpm add github:nilo-technologies/cortao.js#v0.3.0
+pnpm add github:nilo-technologies/cortao.js#v0.4.0
 ```
 
 | Import | Renderer |
@@ -68,7 +68,8 @@ The comparison page now times passes with `EXT_disjoint_timer_query_webgl2` when
 - Normals are rebuilt from depth in the WebGPU node; the WebGL pass takes a normal texture.
 - The packed depth and normal buffer has no mip chain.
 - The WebGPU node accumulates frames itself: it reprojects last frame's occlusion by depth and drops it where the depth does not match, so its noise, which changes each frame, averages out while the camera moves. The reference leaves this to the host's TAA. Objects that move while the camera stays still keep a short trail of their old occlusion. The WebGL pass has no temporal filter.
-- The WebGPU node draws at half the depth texture's size by default (`resolutionScale`). At 2880×1800 on an Apple M1 Pro, 16 samples cost about 20 ms per frame at full size and about 5 to 9 ms at half, on the wall clock.
+- The WebGPU node rounds packed normals instead of dithering them, takes its per-pixel random numbers from interleaved gradient noise, and runs a 3x3 depth-weighted tent after the reference's sparse filter. Without a host TAA to finish the job, the reference's noise showed as grain.
+- The WebGPU node draws at half the depth texture's size by default (`resolutionScale`) and upsamples to the full size with depth weights, so occlusion does not bleed across edges. On an Apple M1 Pro at 1280×720, with vsync off, a Sponza frame takes 0.24 ms without occlusion and 0.63, 0.76, 1.09 and 2.14 ms with 4, 8, 16 and 32 samples, on the wall clock.
 - The lookup table is generated at start-up (a few milliseconds) instead of loaded from a file; `pnpm test` checks it equals the reference's table bit for bit.
 
 ## Examples

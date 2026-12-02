@@ -11,8 +11,8 @@ export declare const CORTAO_DEFAULTS: {
 };
 /**
  * Ambient occlusion from a scene pass's depth, as a texture whose red channel
- * is 1 where nothing is occluded. It draws while `enabled`, in three passes
- * before the frame: pack, occlusion, filter. Perspective cameras only.
+ * is 1 where nothing is occluded. It draws while `enabled`, in five passes
+ * before the frame: pack, occlusion, filter, accumulate, upsample. Perspective cameras only.
  *
  * ```ts
  * const scenePass = pass(scene, camera);
@@ -41,6 +41,10 @@ export declare class CortaoNode extends THREE.TempNode<'float'> {
      * from, by depth, is dropped.
      */
     readonly temporalBlend: THREE.UniformNode<"float", number>;
+    /** How little the filter blurs across pixels whose normals differ; 0 ignores normals. */
+    readonly filterNormalSensitivity: THREE.UniformNode<"float", number>;
+    /** Shifts the per-pixel noise every frame, so the history averages different samples. */
+    private readonly frameIndex;
     private readonly packedTarget;
     private readonly occlusionTarget;
     private readonly filteredTarget;
@@ -49,6 +53,11 @@ export declare class CortaoNode extends THREE.TempNode<'float'> {
      * frame writes one from the other, and the texture node reads the one written.
      */
     private readonly resolvedTargets;
+    /** The accumulated occlusion at the depth texture's size, which the texture node reads. */
+    private readonly outputTarget;
+    private readonly resolvedNode;
+    private readonly upsampleMaterial;
+    private readonly outputSize;
     private readonly lookupTable;
     private readonly packMaterial;
     private readonly occlusionMaterial;
@@ -68,8 +77,6 @@ export declare class CortaoNode extends THREE.TempNode<'float'> {
     private readonly unprojectParams;
     private readonly normalBias;
     private readonly maxApparentCircleRadiusCoefficient;
-    /** Shifts the per-pixel noise every frame, so the history averages different samples. */
-    private readonly noiseOffset;
     private readonly cameraWorld;
     private readonly previousViewProjection;
     /** 0 when the history is from another size or there is none yet. */
@@ -100,6 +107,12 @@ export declare class CortaoNode extends THREE.TempNode<'float'> {
      * that place, off screen, and on the background.
      */
     private temporal;
+    /**
+     * The accumulated occlusion at the depth texture's size: the four nearest
+     * pixels, each weighted by how close its depth is to this pixel's, so
+     * occlusion does not bleed across an edge the smaller buffer blurred.
+     */
+    private upsample;
     private setSize;
     updateBefore(frame: NodeFrame): undefined;
     setup(builder: NodeBuilder): TextureNode;

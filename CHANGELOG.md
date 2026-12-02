@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+`CortaoNode` no longer looks grainy. Against a ray-traced reference at 1280×720 with 16 samples, a single frame's flicker falls by about half (Sponza) to 60% (simple scene) and its error falls 12 to 15%.
+
+- Packed normals are rounded, not dithered: the filter read the dither as edges and stopped blurring.
+- Per-pixel random numbers are interleaved gradient noise, which the filter averages better than white noise.
+- A 3x3 depth-weighted tent follows the sparse filter, whose taps are three pixels apart.
+- The occlusion is upsampled to the depth texture's size with depth weights instead of the sampler's bilinear filter, so half-resolution occlusion no longer bleeds across edges. `getTextureNode()` is now full size.
+- `filterNormalSensitivity` is a uniform on the node.
+- Examples: `webgpu.html?manual&scene=` and `demo.snap` for judged captures, `lab.reference` to save the ray-traced reference alone.
+
+Costs about 0.05 to 0.1 ms more per frame on an Apple M1 Pro at 1280×720 (wall clock, vsync off).
+
 ## 0.3.0
 
 Follows the CORTAO reference v1.0.3.

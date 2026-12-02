@@ -18,11 +18,11 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xb8c4d0);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 2.2));
 
-// Sponza when `pnpm fetch-sponza` has run, the simple scene otherwise.
-const loaded = await SCENES.sponza.build().then(
-	(geometry) => ({ name: 'sponza', geometry }),
-	() => ({ name: 'simple', geometry: SCENES.simple.build() }),
-);
+// `?scene=simple` picks the scene; otherwise Sponza when `pnpm fetch-sponza` has run, the simple scene if not.
+const query = new URLSearchParams(location.search);
+const simple = () => ({ name: 'simple', geometry: SCENES.simple.build() });
+const loaded =
+	query.get('scene') === 'simple' ? simple() : await SCENES.sponza.build().then((geometry) => ({ name: 'sponza', geometry }), simple);
 const config = SCENES[loaded.name];
 scene.add(new THREE.Mesh(loaded.geometry, new THREE.MeshLambertMaterial({ color: 0xd8d2c8 })));
 
@@ -100,11 +100,35 @@ async function resolveTiming() {
 	resolving = false;
 }
 
-renderer.setAnimationLoop(() => {
-	controls.update();
-	pipeline.render();
-	framesSinceResolve++;
-	if (framesSinceResolve >= 30 && !resolving) void resolveTiming();
-});
+// `?manual` draws no frames by itself: `demo.snap` draws them, so a judge sees exact frame counts.
+if (!query.has('manual'))
+	renderer.setAnimationLoop(() => {
+		controls.update();
+		pipeline.render();
+		window.demo.frames++;
+		framesSinceResolve++;
+		if (framesSinceResolve >= 30 && !resolving) void resolveTiming();
+	});
 
-window.demo = { renderer, cortao, camera };
+window.demo = {
+	/** Frames the animation loop has drawn. */
+	frames: 0,
+	renderer,
+	cortao,
+	camera,
+	controls,
+	/** Draws `frames` frames of the occlusion alone and resolves to the last as a PNG data URL, sRGB encoded. */
+	async snap(frames = 1) {
+		aoOnly = true;
+		setOutput();
+		for (let i = 0; i < frames; i++) pipeline.render();
+		// The canvas reads back what it last presented.
+		await new Promise(requestAnimationFrame);
+		return renderer.domElement.toDataURL('image/png');
+	},
+	/** Turns the camera around its target by `radians`. */
+	orbit(radians) {
+		camera.position.sub(controls.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, radians).add(controls.target);
+		controls.update();
+	},
+};

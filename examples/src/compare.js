@@ -548,6 +548,23 @@ const lab = {
 	},
 	camera,
 	controls,
+	/** Saves the ray-traced reference and its geometry mask alone, for judging other renderers of the same view. */
+	async reference(name) {
+		lab.error = null;
+		try {
+			await loadScene(name);
+			renderGBuffer();
+			const mask = readPixels(gbuffer.texture, PRESENT_MODE.alpha);
+			setStatus(`${name}: ray tracing reference`);
+			await nextFrame();
+			await save(`${name}-reference.png`, toCanvas(readPixels(await renderReference())));
+			await save(`${name}-mask.png`, toCanvas(mask));
+			setStatus('reference done');
+		} catch (error) {
+			lab.error = String(error?.stack ?? error);
+			setStatus(`reference failed: ${error}`);
+		}
+	},
 	async capture(names = Object.keys(SCENES)) {
 		lab.error = null;
 		try {

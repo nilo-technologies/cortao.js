@@ -17,10 +17,13 @@
 // - The packed buffer has the reference's layout, linear depth and a 10-bit
 //   normal in one 32-bit value, but no mip chain; every sample reads the
 //   full-size texture.
-// - Per-pixel random numbers come from TSL's noise instead of the integer hash.
+// - Per-pixel random numbers are interleaved gradient noise instead of the
+//   integer hash, and packed normals are rounded instead of dithered.
 // - It draws at a fraction of the depth texture's size (`resolutionScale`) and
 //   accumulates frames with a reprojected history (`temporalBlend`), so the
 //   per-pixel noise, which changes every frame, averages out as the camera moves.
+// - A 3x3 depth-weighted tent follows the sparse filter, and the result is
+//   upsampled to the depth texture's size with depth weights.
 
 import * as TSL from 'three/tsl';
 import type { Node, NodeBuilder, NodeFrame, TextureNode } from 'three/webgpu';
@@ -37,6 +40,9 @@ export const CORTAO_DEFAULTS = {
 	filterNormalSensitivity: 128,
 } as const;
 const DEFAULTS = CORTAO_DEFAULTS;
+
+/** Relative depth difference at which the smoothing and upsampling weights fall to 1/e, inverted. */
+const SMOOTH_DEPTH_SENSITIVITY = 100;
 
 /** The large filter's offsets; each is also sampled mirrored. */
 const FILTER_OFFSETS: readonly (readonly [number, number])[] = [
@@ -126,8 +132,8 @@ function basis(normal: Node<'vec3'>): [Node<'vec3'>, Node<'vec3'>] {
 
 /**
  * Ambient occlusion from a scene pass's depth, as a texture whose red channel
- * is 1 where nothing is occluded. It draws while `enabled`, in three passes
- * before the frame: pack, occlusion, filter. Perspective cameras only.
+ * is 1 where nothing is occluded. It draws while `enabled`, in five passes
+ * before the frame: pack, occlusion, filter, accumulate, upsample. Perspective cameras only.
  *
  * ```ts
  * const scenePass = pass(scene, camera);
@@ -157,6 +163,10 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 	 * from, by depth, is dropped.
 	 */
 	public readonly temporalBlend = TSL.uniform(0.1);
+	/** How little the filter blurs across pixels whose normals differ; 0 ignores normals. */
+	public readonly filterNormalSensitivity = TSL.uniform(DEFAULTS.filterNormalSensitivity);
+	/** Shifts the per-pixel noise every frame, so the history averages different samples. */
+	private readonly frameIndex = TSL.uniform(0);
 
 	private readonly packedTarget = new THREE.RenderTarget(1, 1, {
 		depthBuffer: false,
@@ -185,10 +195,17 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 			new THREE.RenderTarget(1, 1, {
 				depthBuffer: false,
 				format: THREE.RGFormat,
-				// Half floats filter everywhere; 32-bit ones need an optional WebGPU feature.
+				// Half the bytes of 32-bit floats to read back, four times per pixel when upsampling.
 				type: THREE.HalfFloatType,
+				minFilter: THREE.NearestFilter,
+				magFilter: THREE.NearestFilter,
 			}),
 	);
+	/** The accumulated occlusion at the depth texture's size, which the texture node reads. */
+	private readonly outputTarget = new THREE.RenderTarget(1, 1, { depthBuffer: false });
+	private readonly resolvedNode = TSL.texture(this.resolvedTargets[0].texture);
+	private readonly upsampleMaterial = new THREE.NodeMaterial();
+	private readonly outputSize = new THREE.Vector2();
 	private readonly lookupTable = createOccluderLookupTexture();
 	private readonly packMaterial = new THREE.NodeMaterial();
 	private readonly occlusionMaterial = new THREE.NodeMaterial();
@@ -209,8 +226,6 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 	private readonly unprojectParams = TSL.uniform(new THREE.Vector4());
 	private readonly normalBias = TSL.uniform(0);
 	private readonly maxApparentCircleRadiusCoefficient = TSL.uniform(0);
-	/** Shifts the per-pixel noise every frame, so the history averages different samples. */
-	private readonly noiseOffset = TSL.uniform(new THREE.Vector2());
 	private readonly cameraWorld = TSL.uniform(new THREE.Matrix4());
 	private readonly previousViewProjection = TSL.uniform(new THREE.Matrix4());
 	/** 0 when the history is from another size or there is none yet. */
@@ -235,12 +250,19 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		this.occlusionMaterial.name = 'CORTAO.occlusion';
 		this.filterMaterial.name = 'CORTAO.filter';
 		for (const material of this.temporalMaterials) material.name = 'CORTAO.temporal';
-		for (const material of [this.packMaterial, this.occlusionMaterial, this.filterMaterial, ...this.temporalMaterials]) {
+		this.upsampleMaterial.name = 'CORTAO.upsample';
+		for (const material of [
+			this.packMaterial,
+			this.occlusionMaterial,
+			this.filterMaterial,
+			...this.temporalMaterials,
+			this.upsampleMaterial,
+		]) {
 			const quad = new THREE.QuadMesh(material);
 			quad.name = material.name;
 			this.quads.set(material, quad);
 		}
-		this.textureNode = TSL.passTexture(this as unknown as THREE.PassNode, this.resolvedTargets[0].texture);
+		this.textureNode = TSL.passTexture(this as unknown as THREE.PassNode, this.outputTarget.texture);
 	}
 
 	/** The filtered, accumulated occlusion in red. */
@@ -268,8 +290,8 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		const uv = TSL.uv();
 		const depth = TSL.projectionDepth(this.depthNode.sample(uv).r, this.near, this.far).toConst();
 		const position = TSL.getViewPosition(uv, depth, this.projectionInverse);
-		const dither = TSL.vec2(TSL.rand(uv.add(this.noiseOffset)), TSL.rand(uv.add(this.noiseOffset).add(TSL.vec2(0.4321, 0.8765))));
-		const packed = packDepthAndNormal(position.z.negate(), this.normalFromDepth(uv), dither);
+		// Rounded, not dithered as in the reference: dither is noise the filter then reads as an edge.
+		const packed = packDepthAndNormal(position.z.negate(), this.normalFromDepth(uv), TSL.vec2(0.5, 0.5));
 		return TSL.vec4(TSL.isBackgroundDepth(depth).select(0, packed), 0, 0, 1);
 	}
 
@@ -285,15 +307,17 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		// Full precision for the pixel itself; only its neighbors use the packed normal.
 		const normal = this.normalFromDepth(uv).toConst();
 
-		const noiseUv = uv.add(this.noiseOffset).toConst();
-		const rotation = TSL.interleavedGradientNoise(TSL.screenCoordinate.xy.add(this.noiseOffset.mul(5.588238)))
+		// Interleaved gradient noise: neighbors differ evenly, which the filter averages better than white noise.
+		const noise = (x: number, y: number) =>
+			TSL.interleavedGradientNoise(TSL.screenCoordinate.xy.add(TSL.vec2(x, y)).add(this.frameIndex.mul(5.588238)));
+		const rotation = noise(0, 0)
 			.mul(Math.PI * 2)
 			.toConst();
-		const offsetDither = TSL.rand(noiseUv).toConst();
-		const tangentRotation = TSL.rand(noiseUv.add(TSL.vec2(0.1234, 0.5678)))
+		const offsetDither = noise(47, 17).toConst();
+		const tangentRotation = noise(101, 59)
 			.mul(Math.PI * 2)
 			.toConst();
-		const flip = TSL.rand(noiseUv.add(TSL.vec2(0.77, 0.31))).lessThan(0.5);
+		const flip = noise(13, 71).lessThan(0.5);
 
 		// The world radius, limited to a fraction of the screen height.
 		const clampedRadius = TSL.min(this.radius, linearDepth.mul(this.maxApparentCircleRadiusCoefficient)).toConst();
@@ -425,7 +449,7 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 			const depth = onScreen(coordinates).select(sample, 0);
 			const depthError = deltaX.mul(x).add(deltaY.mul(y)).add(depth.mul(inverseDepth).mul(sensitivity).sub(sensitivity)).abs();
 			const normalDelta = packedNormalCoordinates(sample).sub(centerNormal);
-			const normalError = TSL.dot(normalDelta, normalDelta).mul(DEFAULTS.filterNormalSensitivity / 32);
+			const normalError = TSL.dot(normalDelta, normalDelta).mul(this.filterNormalSensitivity.div(32));
 			return TSL.exp2(depthError.add(normalError).negate());
 		};
 		const occlusionAt = (x: number, y: number) => occlusion.load(clamped(pixel.add(TSL.ivec2(x, y)))).r;
@@ -453,7 +477,23 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		const size = TSL.vec2(TSL.textureSize(packed) as unknown as Node<'ivec2'>).toConst();
 		const pixel = TSL.ivec2(uv.mul(size)).toConst();
 		const linearDepth = packed.load(pixel).r.toConst();
-		const current = filtered.load(pixel).r.toConst();
+		// The sparse filter's taps are three pixels apart; this 3x3 tent over it fills the gaps they leave.
+		const sum = TSL.float(0).toVar();
+		const weightSum = TSL.float(0).toVar();
+		const last = TSL.ivec2(size).sub(1);
+		for (let y = -1; y <= 1; y++) {
+			for (let x = -1; x <= 1; x++) {
+				const coordinates = (pixel.add(TSL.ivec2(x, y)) as unknown as Node<'vec2'>).clamp(
+					TSL.ivec2(0, 0) as unknown as Node<'vec2'>,
+					last as unknown as Node<'vec2'>,
+				) as unknown as Node<'ivec2'>;
+				const difference = packed.load(coordinates).r.sub(linearDepth).div(linearDepth).mul(SMOOTH_DEPTH_SENSITIVITY);
+				const weight = TSL.exp(difference.mul(difference).negate()).mul((2 - Math.abs(x)) * (2 - Math.abs(y)));
+				sum.addAssign(filtered.load(coordinates).r.mul(weight));
+				weightSum.addAssign(weight);
+			}
+		}
+		const current = sum.div(weightSum).toConst();
 
 		const world = this.cameraWorld.mul(TSL.vec4(this.viewPosition(uv, linearDepth), 1));
 		const clip = this.previousViewProjection.mul(world).toConst();
@@ -470,6 +510,39 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		const blend = keep.select(this.temporalBlend, 1);
 		const occlusion = TSL.mix(previous.r, current, blend);
 		return TSL.vec4(linearDepth.lessThanEqual(0).select(1, occlusion), linearDepth, 0, 1);
+	}
+
+	/**
+	 * The accumulated occlusion at the depth texture's size: the four nearest
+	 * pixels, each weighted by how close its depth is to this pixel's, so
+	 * occlusion does not bleed across an edge the smaller buffer blurred.
+	 */
+	private upsample(): Node {
+		const uv = TSL.uv();
+		const depth = this.depthNode.sample(uv).r.toConst();
+		const linearDepth = TSL.perspectiveDepthToViewZ(depth, this.near, this.far).negate().toConst();
+		const size = TSL.vec2(TSL.textureSize(this.resolvedNode) as unknown as Node<'ivec2'>).toConst();
+		const position = uv.mul(size).sub(0.5).toConst();
+		const origin = position.floor().toConst();
+		const fraction = position.sub(origin).toConst();
+		const sum = TSL.float(0).toVar();
+		const weightSum = TSL.float(0).toVar();
+		for (const [x, y] of [
+			[0, 0],
+			[1, 0],
+			[0, 1],
+			[1, 1],
+		]) {
+			const coordinates = TSL.ivec2(origin.add(TSL.vec2(x, y)).clamp(TSL.vec2(0, 0), size.sub(1)));
+			const sample = this.resolvedNode.load(coordinates).toConst();
+			const bilinear = (x === 0 ? fraction.x.oneMinus() : fraction.x).mul(y === 0 ? fraction.y.oneMinus() : fraction.y);
+			const difference = sample.g.sub(linearDepth).div(linearDepth).mul(SMOOTH_DEPTH_SENSITIVITY);
+			// Never all zero: a pixel with no neighbor at its depth takes the plain average.
+			const weight = bilinear.mul(TSL.exp(difference.mul(difference).negate()).add(0.0001));
+			sum.addAssign(sample.r.mul(weight));
+			weightSum.addAssign(weight);
+		}
+		return TSL.vec4(TSL.isBackgroundDepth(depth).select(1, sum.div(weightSum)));
 	}
 
 	private setSize(width: number, height: number): boolean {
@@ -493,6 +566,10 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		const scale = THREE.MathUtils.clamp(this.resolutionScale, 0.25, 1);
 		const size = { width: Math.max(1, Math.round(full.x * scale)), height: Math.max(1, Math.round(full.y * scale)) };
 		if (this.setSize(size.width, size.height)) this.historyValid.value = 0;
+		if (this.outputSize.x !== full.x || this.outputSize.y !== full.y) {
+			this.outputSize.copy(full);
+			this.outputTarget.setSize(full.x, full.y);
+		}
 
 		// The reference's populateMainPassParameters.
 		const inverse = camera.projectionMatrixInverse.elements;
@@ -506,8 +583,7 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		this.maxApparentCircleRadiusCoefficient.value = maxApparentCircleRadius / Math.hypot(maxApparentCircleRadius, 1);
 
 		// Each frame samples other directions; the history averages them.
-		const step = this.frames % 64;
-		this.noiseOffset.value.set((step * 0.618034) % 1, (step * 0.754878) % 1);
+		this.frameIndex.value = this.frames % 64;
 		camera.updateMatrixWorld();
 		this.cameraWorld.value.copy(camera.matrixWorld);
 
@@ -530,8 +606,10 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 			renderer.setRenderTarget(target);
 			this.quads.get(material)?.render(renderer);
 		}
+		this.resolvedNode.value = resolved.texture;
+		renderer.setRenderTarget(this.outputTarget);
+		this.quads.get(this.upsampleMaterial)?.render(renderer);
 		THREE.RendererUtils.restoreRendererState(renderer, rendererState);
-		this.textureNode.value = resolved.texture;
 		this.previousViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
 		this.historyValid.value = 1;
 		return undefined;
@@ -557,6 +635,9 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 			material.fragmentNode = TSL.Fn(() => this.temporal(history))();
 			material.needsUpdate = true;
 		});
+		this.upsampleMaterial.contextNode = shared();
+		this.upsampleMaterial.fragmentNode = TSL.Fn(() => this.upsample())();
+		this.upsampleMaterial.needsUpdate = true;
 		return this.textureNode;
 	}
 
@@ -571,5 +652,7 @@ export class CortaoNode extends THREE.TempNode<'float'> {
 		this.occlusionMaterial.dispose();
 		this.filterMaterial.dispose();
 		for (const material of this.temporalMaterials) material.dispose();
+		this.outputTarget.dispose();
+		this.upsampleMaterial.dispose();
 	}
 }
