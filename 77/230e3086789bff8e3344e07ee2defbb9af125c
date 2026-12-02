@@ -1,0 +1,32 @@
+CHANGELOG.md
+  h_aea0db3f6a2baa 3-10
+README.md
+  h_aea0db3f6a2baa 6
+dist/lookupTable.js
+  h_aea0db3f6a2baa 5
+dist/webgl/CortaoPass.js
+  h_aea0db3f6a2baa 3,529,531
+dist/webgpu/CortaoNode.d.ts
+  h_aea0db3f6a2baa 8,10
+dist/webgpu/CortaoNode.js
+  h_aea0db3f6a2baa 3,32,34
+package.json
+  h_aea0db3f6a2baa 3
+src/lookupTable.ts
+  h_aea0db3f6a2baa 5
+src/webgl/CortaoPass.js
+  h_aea0db3f6a2baa 3,539,541
+src/webgpu/CortaoNode.ts
+  h_aea0db3f6a2baa 3,35,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77230e3086789bff8e3344e07ee2defbb9af125c",
+  "prompts": {},
+  "humans": {
+    "h_aea0db3f6a2baa": {
+      "author": "Rafael Guilherme <rafael.guilherme@nilo.io>"
+    }
+  }
+}
