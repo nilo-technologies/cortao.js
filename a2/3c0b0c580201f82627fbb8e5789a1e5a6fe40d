@@ -1,0 +1,33 @@
+CHANGELOG.md
+  s_f9784ac571040a::t_89bcb3ce305458 3-15
+README.md
+  s_f9784ac571040a::t_20f2118818695f 6,71-72
+dist/webgpu/CortaoNode.d.ts
+  s_f9784ac571040a::t_0d64eb696fdcf9 14-15,44-47,56-60,110-115
+dist/webgpu/CortaoNode.js
+  s_f9784ac571040a::t_9110ab436cdd94 20-21,25-26,40-41,115-116,147-150,176,178-179,181-185,227-234,239,260-261,274-276,279-280,283,391,417-430,447-478,500-503,515,536-538,564-566,582-583
+examples/src/compare.js
+  s_f9784ac571040a::t_f3de2d915f86ca 551-567
+examples/src/webgpu.js
+  s_f9784ac571040a::t_503d102655a43f 21-25,103-111,113-134
+package.json
+  s_f9784ac571040a::t_f53aaa252e3944 3
+src/webgpu/CortaoNode.ts
+  s_f9784ac571040a::t_0d38e212498f18 20-21,25-26,44-46,135-136,166-169,198,200-201,204-208,253-260,265,293-294,310-313,316-317,320,452,480-496,515-547,569-572,586,609-611,638-640,655-656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a23c0b0c580201f82627fbb8e5789a1e5a6fe40d",
+  "prompts": {},
+  "sessions": {
+    "s_f9784ac571040a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b15dd835-4479-4523-ac77-b84096a6bcfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Rafael Guilherme <rafael.guilherme@nilo.io>"
+    }
+  }
+}
