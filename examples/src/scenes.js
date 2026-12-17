@@ -142,6 +142,107 @@ export function buildVillage() {
 	return mergeGeometries(geometries);
 }
 
+/**
+ * A meadow as an authored world has it: grass blades and small flowers far
+ * thinner than a pixel a few metres out, on rolling ground, with a keep in
+ * the distance. Built straight into arrays: there are too many blades to merge.
+ */
+export function buildMeadow() {
+	let seed = 11;
+	const random = () => {
+		seed = (seed * 1664525 + 1013904223) >>> 0;
+		return seed / 4294967296;
+	};
+	const heightAt = (x, z) => Math.sin(x * 0.045) * 1.4 + Math.sin(z * 0.06 + 1) * 1.8 + Math.sin((x + z) * 0.11) * 0.4;
+	const positions = [];
+	const triangle = (a, b, c) => {
+		positions.push(...a, ...b, ...c);
+		// The back as well: the scene's material draws one side.
+		positions.push(...a, ...c, ...b);
+	};
+
+	// The ground, a grid fine enough to follow the hills.
+	const STEP = 2;
+	for (let x = -60; x < 60; x += STEP)
+		for (let z = -100; z < 12; z += STEP) {
+			const corner = (cx, cz) => [cx, heightAt(cx, cz), cz];
+			const [a, b, c, d] = [corner(x, z), corner(x + STEP, z), corner(x + STEP, z + STEP), corner(x, z + STEP)];
+			positions.push(...a, ...d, ...c, ...a, ...c, ...b);
+		}
+
+	// Blades: a tapering triangle, turned and leaning at random.
+	for (let i = 0; i < 260000; i++) {
+		const x = -46 + random() * 92;
+		const z = -84 + random() * 92;
+		const y = heightAt(x, z);
+		const turn = random() * Math.PI * 2;
+		const half = 0.018 + random() * 0.014;
+		const height = 0.3 + random() * 0.35;
+		const lean = (random() - 0.5) * 0.3;
+		const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+		triangle([x - cos * half, y, z - sin * half], [x + cos * half, y, z + sin * half], [x - sin * lean, y + height, z + cos * lean]);
+	}
+
+	// Flowers: a six-sided head a few centimetres across on a stem.
+	for (let i = 0; i < 2600; i++) {
+		const x = -46 + random() * 92;
+		const z = -84 + random() * 92;
+		const y = heightAt(x, z) + 0.5 + random() * 0.2;
+		const size = 0.06 + random() * 0.04;
+		const tilt = (random() - 0.5) * 0.8;
+		for (let k = 0; k < 6; k++) {
+			const [a0, a1] = [(k / 6) * Math.PI * 2, ((k + 1) / 6) * Math.PI * 2];
+			triangle(
+				[x, y, z],
+				[x + Math.cos(a1) * size, y + Math.cos(a1) * size * tilt, z + Math.sin(a1) * size],
+				[x + Math.cos(a0) * size, y + Math.cos(a0) * size * tilt, z + Math.sin(a0) * size],
+			);
+		}
+		triangle([x - 0.008, y - 0.6, z], [x + 0.008, y - 0.6, z], [x, y, z]);
+	}
+
+	const field = new THREE.BufferGeometry();
+	field.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+	field.setIndex([...Array(positions.length / 3).keys()]);
+	field.computeVertexNormals();
+
+	// A keep on the far hill: walls, towers and a gate, large shapes the occlusion should still shade.
+	const geometries = [field];
+	const add = (geometry, x, y, z, rotationY = 0) => {
+		const matrix = new THREE.Matrix4().compose(
+			new THREE.Vector3(x, y + heightAt(-6, -62) - 0.5, z),
+			new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY, 0)),
+			new THREE.Vector3(1, 1, 1),
+		);
+		geometries.push(prepareGeometry(geometry, matrix));
+	};
+	add(new THREE.BoxGeometry(20, 8, 12), -6, 4, -62);
+	for (const [x, z] of [
+		[-17, -55],
+		[5, -55],
+		[-17, -69],
+		[5, -69],
+	]) {
+		add(new THREE.CylinderGeometry(2.6, 2.6, 13, 12), x, 6.5, z);
+		add(new THREE.ConeGeometry(3.2, 4, 12), x, 15, z);
+	}
+	add(new THREE.BoxGeometry(5, 5, 1.2), -6, 2.5, -55.2);
+	for (let i = 0; i < 9; i++) add(new THREE.BoxGeometry(1.1, 1.2, 1.1), -14.5 + i * 2.1, 8.6, -56);
+	// Something large and near: a boulder and a low wall in the grass.
+	const near = (geometry, x, y, z, rotationY = 0) => {
+		const matrix = new THREE.Matrix4().compose(
+			new THREE.Vector3(x, y + heightAt(x, z), z),
+			new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY, 0)),
+			new THREE.Vector3(1, 1, 1),
+		);
+		geometries.push(prepareGeometry(geometry, matrix));
+	};
+	near(new THREE.DodecahedronGeometry(0.9, 0), 2.4, 0.5, 1.5, 0.4);
+	near(new THREE.BoxGeometry(3.2, 0.9, 0.5), -3.2, 0.45, 0.5, 0.3);
+
+	return mergeGeometries(geometries);
+}
+
 /** A box the evaluation moves across the simple scene and the village, a metre above nothing. */
 export const MOVER = {
 	y: 0.8,
@@ -165,6 +266,14 @@ export const SCENES = {
 		target: [0.6, 0.9, 0],
 		radius: 1,
 		crop: [150, 380, 320, 180],
+	},
+	meadow: {
+		label: 'Meadow',
+		build: buildMeadow,
+		position: [0, 3.2, 9],
+		target: [-2, 1.2, -30],
+		radius: 1,
+		crop: [330, 190, 320, 180],
 	},
 	village: {
 		label: 'Village',

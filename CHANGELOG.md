@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+`CortaoNode` no longer speckles and flickers on geometry thinner than its filter, and can leave such geometry unshaded.
+
+- Where a pixel's 4x4 box finds too few neighbors on the pixel's own surface to average the sampling patterns (a blade of grass, a gap between leaves), it takes the neighbors off that surface as well. Before, such a pixel kept one pattern's noise: black specks over a distant meadow, and a different picture every frame.
+- The accumulation dropped its history wherever a frame's occlusion differed from it by 0.2, which on those pixels the change of pattern alone did every frame, so foliage flickered under a still camera. It now allows five times the difference where the smoothing found none of its taps on the pixel's surface. Flicker of a still meadow falls 69% (0.0076 to 0.0023).
+- `thinOcclusion` (1 by default, the physically based result) is how much of its occlusion thin geometry keeps. At 0, grass, stems, wires and whatever is small in the distance neither darken what is behind them nor are darkened, and what is large keeps its occlusion at any distance. Geometry is thin where its surface stops within `thinSize` (0.006 of the picture's height) on both sides along the picture's rows or columns; the pack pass finds it from twelve more depth reads and stores it in the packed depth's sign.
+- Examples: a meadow scene (260,000 blades of grass, flowers, a keep in the distance) joins the evaluation.
+
+On the village scene nothing changes: error, grain and cost are as in 0.5.0 (software rasterizer, wall clock; not yet timed on a GPU).
+
 ## 0.5.0
 
 `CortaoNode` is rewritten around a clean single frame, and works wherever `WebGPURenderer` draws depth.

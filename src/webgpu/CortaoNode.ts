@@ -74,6 +74,22 @@ const ACCUMULATED_FRAMES = 16;
  */
 const SAME_PICTURE = 0.06;
 const CHANGED_PICTURE = 0.2;
+/**
+ * How many times wider both are where the smoothing found none of its taps on the pixel's
+ * surface: what it could not average differs between frames by the patterns alone.
+ */
+const UNSMOOTHED_CHANGE = 5;
+/** The smoothing's summed weight, over its own pixel's 4, from which a pixel counts as smoothed. */
+const SMOOTH_COVERAGE = 6;
+/**
+ * The summed weight of a pixel's box, itself included, below which the box cannot average the
+ * sampling patterns on the pixel's own surface alone and takes its neighbors off it as well.
+ */
+const BOX_COVERAGE = 6;
+/** The reaches, as fractions of `thinSize`, at which the pack looks on each side of a pixel for where its surface stops. */
+const THIN_REACHES = [0.25, 0.5, 1] as const;
+/** How far off the pixel's plane a neighbor must lie for the surface to have stopped, in pixel sizes per pixel of reach: a slope a surface still has. */
+const THIN_SLOPE = 2;
 /** How far, as a fraction of its depth, a pixel may lie from where the last frame saw a surface and still be the same surface. */
 const SAME_SURFACE = 0.01;
 /** How far off, in tolerances squared, a neighbor counts half. */
@@ -233,6 +249,16 @@ export class CortaoNode extends THREE.Node<'float'> {
 	 */
 	public readonly intensity = TSL.uniform(1);
 	/**
+	 * How much of its occlusion thin geometry keeps, from 1 (all of it, the
+	 * physically based result) to 0 (none): grass blades, stems, wires and
+	 * whatever is small in the distance then neither darken what is behind them
+	 * nor are darkened. Geometry is thin where the picture shows something
+	 * farther on both sides of it within `thinSize`.
+	 */
+	public readonly thinOcclusion = TSL.uniform(1);
+	/** How wide geometry may be and still be thin, as a fraction of the picture's height. */
+	public readonly thinSize = TSL.uniform(0.006);
+	/**
 	 * The occlusion's size as a fraction of the picture's, the target it is
 	 * drawn for or the canvas; 0.5 is a quarter of the pixels. It is never above
 	 * the depth texture's size, so a scene drawn below the picture's size
@@ -313,6 +339,8 @@ export class CortaoNode extends THREE.Node<'float'> {
 	private readonly pixelSize = TSL.uniform(0);
 	/** The same for a pixel of the depth texture. */
 	private readonly fullPixelSize = TSL.uniform(0);
+	/** `thinSize` in pixels of the depth texture. */
+	private readonly thinReach = TSL.uniform(0);
 	/** The occlusion's size in pixels. */
 	private readonly size = TSL.uniform(new THREE.Vector2(1, 1));
 	/** Depth texture pixels per occlusion pixel. */
@@ -517,8 +545,57 @@ export class CortaoNode extends THREE.Node<'float'> {
 	/** Linear depth and normal packed into the red channel; 0 on the background. */
 	private pack(perspective: boolean): Node {
 		const pixel = this.fullPixel(TSL.ivec2(TSL.uv().mul(this.size))).toConst();
-		const { normal, linearDepth, depth } = this.surface(pixel, perspective, false);
-		return TSL.vec4(TSL.isBackgroundDepth(depth).select(0, packDepthAndNormal(linearDepth, normal)), 0, 0, 1);
+		const { normal: normalNode, linearDepth, position, depth } = this.surface(pixel, perspective, false);
+		const normal = normalNode.toConst();
+		const packed = packDepthAndNormal(linearDepth, normal).toConst();
+		// The sign is free: thin geometry is packed negative.
+		const thin = this.thin(pixel, position, normal, linearDepth, perspective);
+		return TSL.vec4(TSL.isBackgroundDepth(depth).select(0, thin.select(packed.negate(), packed)), 0, 0, 1);
+	}
+
+	/**
+	 * Whether the pixel is on thin geometry: along the picture's rows or its
+	 * columns, the pixel's own surface stops within `thinSize` on both sides. It
+	 * stops where what the picture shows there lies off the surface's plane:
+	 * behind it, where the surface ends, or before it, where something covers
+	 * it. It must end on one side at least, so the ground seen between two
+	 * blades of grass, covered on both, is not thin, and a blade half behind
+	 * another is. A crease rises before the plane on both sides, an edge ends on
+	 * one side only, and a ridge falls away less steeply than `THIN_SLOPE`.
+	 */
+	private thin(pixel: IVec2, position: Vec3, normal: Vec3, linearDepth: Float, perspective: boolean): Node<'bool'> {
+		const size = TSL.ivec2(TSL.textureSize(this.depthNode) as unknown as IVec2).toConst();
+		const last = size.sub(1).toConst();
+		const texel = TSL.vec2(1).div(TSL.vec2(size)).toConst();
+		const pixelSize = (perspective ? this.fullPixelSize.mul(linearDepth) : this.fullPixelSize).toConst();
+		// Whether the surface ends that way, in x, whether it stops at all, in y, and whether what is there is farther, in z.
+		const stops = (x: number, y: number) => {
+			const found = TSL.vec3(0).toVar();
+			for (const fraction of THIN_REACHES) {
+				const reach = this.thinReach.mul(fraction).max(1).toConst();
+				const neighbor = clampPixel(pixel.add(TSL.ivec2(TSL.vec2(x, y).mul(reach).round())), last).toConst();
+				const depth = this.depthNode.load(neighbor).r.toConst();
+				const background = TSL.isBackgroundDepth(depth);
+				const neighborDepth = this.linearDepth(depth).toConst();
+				const there = this.viewPosition(TSL.vec2(neighbor).add(0.5).mul(texel), neighborDepth, perspective);
+				// In the heights a surface as steep as `THIN_SLOPE` would reach there.
+				const scale = TSL.float(1).div(pixelSize.mul(reach).mul(THIN_SLOPE)).toConst();
+				const height = background.select(-1e30, TSL.dot(normal, there.sub(position)).mul(scale)).toConst();
+				const farther = background.select(1e30, neighborDepth.sub(linearDepth).mul(scale));
+				found.assign(
+					TSL.max(
+						found,
+						TSL.vec3(height.lessThan(-1).select(1, 0), height.abs().greaterThan(1).select(1, 0), farther.greaterThan(1).select(1, 0)),
+					),
+				);
+			}
+			return found;
+		};
+		// A pixel as wide as the geometry has no plane of its own to measure from, only depths: there, farther on both sides.
+		const thinAlong = (before: Vec3, after: Vec3) => TSL.max(before.y.mul(after.y).mul(TSL.max(before.x, after.x)), before.z.mul(after.z));
+		const across = thinAlong(stops(-1, 0).toConst(), stops(1, 0).toConst());
+		const along = thinAlong(stops(0, -1).toConst(), stops(0, 1).toConst());
+		return TSL.max(across, along).greaterThan(0.5) as unknown as Node<'bool'>;
 	}
 
 	/** The reference's main pass, with the sample loop unrolled. */
@@ -530,7 +607,8 @@ export class CortaoNode extends THREE.Node<'float'> {
 		const pixel = TSL.ivec2(TSL.uv().mul(size)).toConst();
 		const result = TSL.vec4(1, 0.5, 0.5, 1).toVar();
 
-		TSL.If(packed.load(pixel).r.greaterThan(0), () => {
+		const own = packed.load(pixel).r.toConst();
+		TSL.If(own.notEqual(0), () => {
 			// Full precision for the pixel itself; only its neighbors use the packed depth and normal.
 			const { normal: normalNode, linearDepth, position: unbiased } = this.surface(this.fullPixel(pixel), perspective, true);
 			const normal = normalNode.toConst();
@@ -611,7 +689,8 @@ export class CortaoNode extends THREE.Node<'float'> {
 				const fromMiddle = sampleUv.sub(0.5).abs().toConst();
 				const onScreen = TSL.max(fromMiddle.x, fromMiddle.y).lessThan(0.5);
 				const samplePixel = clampPixel(TSL.ivec2(sampleUv.mul(size)), sizeInteger.sub(1)).toConst();
-				const sample = packed.load(samplePixel).r.toConst();
+				const signed = packed.load(samplePixel).r.toConst();
+				const sample = signed.abs().toConst();
 
 				const delta = this.viewPosition(TSL.vec2(samplePixel).mul(texel).add(held), sample, perspective).sub(position).toConst();
 				const lengthSquared = TSL.dot(delta, delta).toConst();
@@ -627,7 +706,13 @@ export class CortaoNode extends THREE.Node<'float'> {
 					const sampleNormal = packedNormal(sample).toConst();
 
 					const slopeCompensation = TSL.inverseSqrt(TSL.dot(sampleNormal, viewDirection).max(1 / DEFAULTS.maxSlopeCompensation)).toConst();
-					const occluderRadius = clampedRadius.mul(sampleWeight).mul(slopeCompensation).mul(inverseLength).toConst();
+					// A thin occluder covers less of the hemisphere by `thinOcclusion`.
+					const occluderRadius = clampedRadius
+						.mul(sampleWeight)
+						.mul(slopeCompensation)
+						.mul(inverseLength)
+						.mul(signed.lessThan(0).select(this.thinOcclusion, 1))
+						.toConst();
 
 					// A front-facing occluder moves one radius into its surface so it does not shadow itself;
 					// a back-facing one grows instead, so light does not leak around it.
@@ -650,7 +735,9 @@ export class CortaoNode extends THREE.Node<'float'> {
 				});
 			});
 
-			result.x.assign(TSL.float(1).sub(TSL.float(TSL.countOneBits(rayBits) as unknown as Node<'uint'>).div(RAY_COUNT)));
+			const occluded = TSL.float(TSL.countOneBits(rayBits) as unknown as Node<'uint'>).div(RAY_COUNT);
+			// Thin geometry is itself darkened less, by `thinOcclusion`.
+			result.x.assign(TSL.float(1).sub(occluded.mul(own.lessThan(0).select(this.thinOcclusion, 1))));
 		});
 		return result;
 	}
@@ -671,7 +758,7 @@ export class CortaoNode extends THREE.Node<'float'> {
 		const pixel = TSL.ivec2(TSL.uv().mul(size)).toConst();
 		const result = TSL.float(1).toVar();
 
-		const centerDepth = packed.load(pixel).r.toConst();
+		const centerDepth = packed.load(pixel).r.abs().toConst();
 		TSL.If(centerDepth.greaterThan(0), () => {
 			const center = occlusion.load(pixel).toConst();
 			const normal = decodeNormal(center.yz).toConst();
@@ -686,12 +773,14 @@ export class CortaoNode extends THREE.Node<'float'> {
 
 			const sum = center.x.toVar();
 			const weightSum = TSL.float(1).toVar();
+			const plainSum = center.x.toVar();
+			const plainCount = TSL.float(1).toVar();
 			// From two before to one after: one pixel of each of the tile's sixteen patterns.
 			for (let y = -TILE / 2; y < TILE / 2; y++) {
 				for (let x = -TILE / 2; x < TILE / 2; x++) {
 					if (x === 0 && y === 0) continue;
 					const coordinates = clampPixel(pixel.add(TSL.ivec2(x, y)), last).toConst();
-					const depth = packed.load(coordinates).r.toConst();
+					const depth = packed.load(coordinates).r.abs().toConst();
 					const alongNeighbor = along.add(step.x.mul(x)).add(step.y.mul(y));
 					const height = perspective ? alongNeighbor.sub(normal.z).mul(depth) : alongNeighbor.sub(normal.z.mul(depth));
 					// The background's depth is 0, far off any plane.
@@ -699,11 +788,19 @@ export class CortaoNode extends THREE.Node<'float'> {
 						.greaterThan(0)
 						.select(surfaceWeight(height.sub(plane).div(tolerance.add(depth.sub(centerDepth).abs().mul(TOLERANCE_PER_DEPTH)))), 0)
 						.toConst();
-					sum.addAssign(occlusion.load(coordinates).x.mul(weight));
+					const neighbor = occlusion.load(coordinates).x.toConst();
+					sum.addAssign(neighbor.mul(weight));
 					weightSum.addAssign(weight);
+					const present = depth.greaterThan(0).select(1, 0).toConst();
+					plainSum.addAssign(neighbor.mul(present));
+					plainCount.addAssign(present);
 				}
 			}
-			result.assign(sum.div(weightSum));
+			// Where too few neighbors lie on the pixel's surface to average the patterns (a blade of grass, a
+			// gap between leaves), the others count too: what is left is otherwise one pattern's noise, a
+			// different one every frame.
+			const lacking = TSL.float(1).sub(weightSum.div(BOX_COVERAGE)).clamp(0, 1);
+			result.assign(TSL.mix(sum.div(weightSum), plainSum.div(plainCount), lacking));
 		});
 		return TSL.vec4(result, 0, 0, 1);
 	}
@@ -722,9 +819,9 @@ export class CortaoNode extends THREE.Node<'float'> {
 		const size = TSL.vec2(sizeInteger).toConst();
 		const texel = TSL.vec2(1).div(size).toConst();
 		const pixel = TSL.ivec2(TSL.uv().mul(size)).toConst();
-		const result = TSL.vec4(1, 0.5, 0.5, 1).toVar();
+		const result = TSL.vec4(1, 0.5, 0.5, 0).toVar();
 
-		const centerDepth = packed.load(pixel).r.toConst();
+		const centerDepth = packed.load(pixel).r.abs().toConst();
 		TSL.If(centerDepth.greaterThan(0), () => {
 			const encoded = occlusion.load(pixel).yz.toConst();
 			result.yz.assign(encoded);
@@ -740,7 +837,7 @@ export class CortaoNode extends THREE.Node<'float'> {
 			const weightSum = TSL.float(4).toVar();
 			for (const [x, y, tap] of SMOOTH_TAPS) {
 				const coordinates = clampPixel(pixel.add(TSL.ivec2(x, y)), last).toConst();
-				const depth = packed.load(coordinates).r.toConst();
+				const depth = packed.load(coordinates).r.abs().toConst();
 				const alongNeighbor = along.add(step.x.mul(x)).add(step.y.mul(y));
 				const height = perspective ? alongNeighbor.sub(normal.z).mul(depth) : alongNeighbor.sub(normal.z.mul(depth));
 				const weight = depth
@@ -752,6 +849,8 @@ export class CortaoNode extends THREE.Node<'float'> {
 				weightSum.addAssign(weight);
 			}
 			result.x.assign(sum.div(weightSum));
+			// How little of it was averaged, for the accumulation.
+			result.w.assign(TSL.float(1).sub(weightSum.sub(4).div(SMOOTH_COVERAGE)).clamp(0, 1));
 		});
 		return result;
 	}
@@ -769,7 +868,7 @@ export class CortaoNode extends THREE.Node<'float'> {
 		const texel = TSL.vec2(1).div(size).toConst();
 		const pixel = TSL.ivec2(TSL.uv().mul(size)).toConst();
 		const current = smoothed.load(pixel).toConst();
-		const depth = packed.load(pixel).r.toConst();
+		const depth = packed.load(pixel).r.abs().toConst();
 		const result = TSL.vec4(current.xyz, depth).toVar();
 
 		TSL.If(depth.greaterThan(0).and(this.historyReset.lessThan(0.5)), () => {
@@ -796,7 +895,8 @@ export class CortaoNode extends THREE.Node<'float'> {
 			const sameSurface = TSL.max(fromMiddle.x, fromMiddle.y).lessThan(0.5).and(history.w.sub(depthBefore).abs().lessThan(tolerance));
 			TSL.If(sameSurface, () => {
 				const change = history.x.sub(current.x).abs();
-				const weight = TSL.mix(1 / ACCUMULATED_FRAMES, 1, TSL.smoothstep(SAME_PICTURE, CHANGED_PICTURE, change));
+				const allowed = TSL.mix(1, UNSMOOTHED_CHANGE, current.w).toConst();
+				const weight = TSL.mix(1 / ACCUMULATED_FRAMES, 1, TSL.smoothstep(allowed.mul(SAME_PICTURE), allowed.mul(CHANGED_PICTURE), change));
 				result.x.assign(TSL.mix(history.x, current.x, weight));
 			});
 		});
@@ -846,7 +946,7 @@ export class CortaoNode extends THREE.Node<'float'> {
 			[1, 1],
 		] as const) {
 			const coordinates = clampPixel(TSL.ivec2(origin.add(TSL.vec2(x, y))), sizeInteger.sub(1)).toConst();
-			const sampleDepth = packed.load(coordinates).r.toConst();
+			const sampleDepth = packed.load(coordinates).r.abs().toConst();
 			const sample = filtered.load(coordinates).toConst();
 			// How far this pixel lies off the sample's surface, and the sample off this pixel's.
 			const away = position.sub(viewPosition(TSL.vec2(coordinates).add(this.held).mul(texel), sampleDepth)).toConst();
@@ -896,6 +996,7 @@ export class CortaoNode extends THREE.Node<'float'> {
 		const size = this.targetSize;
 		this.pixelSize.value = 2 / Math.abs(e[0]) / size.x;
 		this.fullPixelSize.value = 2 / Math.abs(e[0]) / this.fullSize.x;
+		this.thinReach.value = this.thinSize.value * this.fullSize.y;
 		this.normalBias.value = this.pixelSize.value * Math.SQRT1_2;
 		const maxApparentCircleRadius = (1 / Math.abs(e[5])) * DEFAULTS.maxScreenspaceRadiusHeightRatio * 2;
 		this.maxApparentCircleRadiusCoefficient.value = maxApparentCircleRadius / Math.hypot(maxApparentCircleRadius, 1);
