@@ -29,15 +29,22 @@ function saveToOut() {
 	};
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
 	plugins: [saveToOut()],
+	// The evaluation reads the node's source, so a change needs no build; CORTAO_NODE names another
+	// source file to evaluate in its place, an earlier version for one.
+	resolve:
+		mode === 'evaluate'
+			? { alias: { 'cortao.js': process.env.CORTAO_NODE ?? fileURLToPath(new URL('../src/webgpu/CortaoNode.ts', import.meta.url)) } }
+			: {},
 	build: {
 		target: 'es2022',
 		rollupOptions: {
 			input: {
 				compare: fileURLToPath(new URL('./index.html', import.meta.url)),
 				webgpu: fileURLToPath(new URL('./webgpu.html', import.meta.url)),
+				eval: fileURLToPath(new URL('./eval.html', import.meta.url)),
 			},
 		},
 	},
-});
+}));

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0
+
+`CortaoNode` is rewritten around a clean single frame, and works wherever `WebGPURenderer` draws depth.
+
+- The 16 pixels of each 4x4 block take 16 sample patterns that cover the disc and the ray directions evenly. A 4x4 box and a 3x3 tent, weighted by distance from the centre pixel's surface plane, turn them into a picture with no grain on the first frame. 0.4.0's first frame was mottled until its history settled (grain 0.0074 against 0.0030 here, simple scene, 8 samples).
+- Accumulation is optional (`temporal`, on by default) and reprojects through the camera's movement, by matrices, not by depth alone. It drops history where the occlusion changed, so moving objects leave no trail. Against a ray-traced reference, error while the camera orbits falls 14 to 17% and flicker of a still camera 7 to 38%.
+- Orthographic cameras, reversed depth buffers and the WebGL2 backend are supported; 0.4.0 assumed a perspective camera with standard depth.
+- A sample on the background or off the screen no longer occludes geometry near the camera.
+- The centre normal blends its two depth slopes by how well each continues the surface, which removes streaks on curved surfaces.
+- The upsample weighs half-size pixels by surface plane instead of depth, so silhouettes and steep surfaces stay clean.
+- `resolutionScale` is a share of the picture's size, the target the occlusion is drawn for or the canvas, and never above the depth texture's. A scene pass drawn at half the picture's size (dynamic resolution) was halved again and came out blocky; its error falls 22%.
+- A host that compiles pipelines in the background leaves out the draws of a pipeline that is not ready. Until all the node's passes draw, the node shows no occlusion, and its history starts from the first frame they all drew. Before, the passes that drew alone left a blocky picture that took the history some frames to lose.
+- The occlusion shader loops over its samples, reading each one's ring from a uniform array, where it repeated its code for every sample. It compiles in about a third of the time on WebGPU and half on WebGL2 (16 samples, software rasterizer, wall clock: 260 ms from 860 ms, and 445 ms from 930 ms), whatever the sample count, and draws the same picture at the same cost a frame.
+- `occlusion()` returns the occlusion upsampled in the consumer's shader, with no pass of its own. `getTextureNode()` still gives a full-size texture.
+- `intensity` is an exponent on the result.
+- Removed: `temporalBlend` and `filterNormalSensitivity`.
+- Examples: `pnpm --filter @cortao/examples evaluate` compares the node and three's `GTAONode` with a ray-traced reference traced on the CPU, still, orbiting and with a moving object, on either backend. A village scene joins the simple scene and Sponza.
+
+A settled still picture has 5 to 10% more error than 0.4.0's: the price of the wider filter that cleans the first frame. On a software rasterizer the node costs about the same as 0.4.0 and a fifth of three's `GTAONode` with 32 samples and `DenoiseNode` (wall clock). It is not yet timed on a GPU.
+
 ## 0.4.0
 
 `CortaoNode` no longer looks grainy. Against a ray-traced reference at 1280×720 with 16 samples, a single frame's flicker falls by about half (Sponza) to 60% (simple scene) and its error falls 12 to 15%.

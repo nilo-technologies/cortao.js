@@ -35,7 +35,7 @@ controls.update();
 const scenePass = pass(scene, camera);
 const cortao = new CortaoNode(scenePass.getTextureNode('depth'), () => camera);
 cortao.radius.value = config.radius;
-const ao = cortao.getTextureNode().r;
+const ao = cortao.occlusion();
 const color = scenePass.getTextureNode().rgb;
 const pipeline = new THREE.RenderPipeline(renderer);
 const outputs = {
