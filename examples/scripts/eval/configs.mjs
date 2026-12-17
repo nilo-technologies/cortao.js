@@ -10,6 +10,9 @@ export const CONFIGS = {
 	'cortao-8': { method: 'cortao', options: { sampleCount: 8 } },
 	'cortao-16': { method: 'cortao', options: { sampleCount: 16 } },
 	'cortao-32': { method: 'cortao', options: { sampleCount: 32 } },
+	// Thin geometry (grass, stems, what is small far off) keeps a part of its occlusion, or none.
+	'cortao-16-thin-half': { method: 'cortao', options: { sampleCount: 16, thinOcclusion: 0.5 } },
+	'cortao-16-thin-none': { method: 'cortao', options: { sampleCount: 16, thinOcclusion: 0 } },
 	// Every frame alike, with no average over time.
 	'cortao-8-single': { method: 'cortao', options: { sampleCount: 8, temporal: false } },
 	'cortao-16-single': { method: 'cortao', options: { sampleCount: 16, temporal: false } },

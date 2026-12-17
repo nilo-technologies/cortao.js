@@ -43,6 +43,16 @@ export declare class CortaoNode extends THREE.Node<'float'> {
      */
     readonly intensity: THREE.UniformNode<"float", number>;
     /**
+     * How much of its occlusion thin geometry keeps, from 1 (all of it, the
+     * physically based result) to 0 (none): grass blades, stems, wires and
+     * whatever is small in the distance then neither darken what is behind them
+     * nor are darkened. Geometry is thin where the picture shows something
+     * farther on both sides of it within `thinSize`.
+     */
+    readonly thinOcclusion: THREE.UniformNode<"float", number>;
+    /** How wide geometry may be and still be thin, as a fraction of the picture's height. */
+    readonly thinSize: THREE.UniformNode<"float", number>;
+    /**
      * The occlusion's size as a fraction of the picture's, the target it is
      * drawn for or the canvas; 0.5 is a quarter of the pixels. It is never above
      * the depth texture's size, so a scene drawn below the picture's size
@@ -93,6 +103,8 @@ export declare class CortaoNode extends THREE.Node<'float'> {
     private readonly pixelSize;
     /** The same for a pixel of the depth texture. */
     private readonly fullPixelSize;
+    /** `thinSize` in pixels of the depth texture. */
+    private readonly thinReach;
     /** The occlusion's size in pixels. */
     private readonly size;
     /** Depth texture pixels per occlusion pixel. */
@@ -160,6 +172,17 @@ export declare class CortaoNode extends THREE.Node<'float'> {
     private surface;
     /** Linear depth and normal packed into the red channel; 0 on the background. */
     private pack;
+    /**
+     * Whether the pixel is on thin geometry: along the picture's rows or its
+     * columns, the pixel's own surface stops within `thinSize` on both sides. It
+     * stops where what the picture shows there lies off the surface's plane:
+     * behind it, where the surface ends, or before it, where something covers
+     * it. It must end on one side at least, so the ground seen between two
+     * blades of grass, covered on both, is not thin, and a blade half behind
+     * another is. A crease rises before the plane on both sides, an edge ends on
+     * one side only, and a ridge falls away less steeply than `THIN_SLOPE`.
+     */
+    private thin;
     /** The reference's main pass, with the sample loop unrolled. */
     private occlusionPass;
     /**
