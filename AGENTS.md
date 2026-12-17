@@ -26,6 +26,8 @@ pnpm check       # biome lint and format check
 pnpm dev         # build, then the examples on http://127.0.0.1:4791/
 ```
 
+`pnpm --filter @cortao/examples evaluate` measures `CortaoNode` against a ray-traced reference and three's `GTAONode`, headless (`examples/scripts/eval/run.mjs`). Run it before and after changing the node and compare error, grain, flicker and the moving-camera error; look at the pictures in `examples/out/eval/` too. Without a GPU its times are a software rasterizer's wall clock: say so when reporting them.
+
 ## Rules
 
 - Report performance in milliseconds, never frames per second. Say whether a time is GPU (timer or timestamp queries) or wall clock.
