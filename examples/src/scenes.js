@@ -63,6 +63,92 @@ export function buildSimple() {
 	return mergeGeometries(geometries);
 }
 
+/**
+ * A small game-like place: flat-shaded buildings, trees, fences, crates and
+ * figures on a ground, the kind of geometry an authored world has.
+ */
+export function buildVillage() {
+	const geometries = [];
+	const add = (geometry, x, y, z, rotationY = 0, rotationX = 0, rotationZ = 0) => {
+		const matrix = new THREE.Matrix4().compose(
+			new THREE.Vector3(x, y, z),
+			new THREE.Quaternion().setFromEuler(new THREE.Euler(rotationX, rotationY, rotationZ)),
+			new THREE.Vector3(1, 1, 1),
+		);
+		geometries.push(prepareGeometry(geometry, matrix));
+	};
+	// The same numbers every run.
+	let seed = 7;
+	const random = () => {
+		seed = (seed * 1664525 + 1013904223) >>> 0;
+		return seed / 4294967296;
+	};
+
+	add(new THREE.BoxGeometry(60, 1, 60), 0, -0.5, 0);
+	const house = (x, z, width, depth, height, turn) => {
+		add(new THREE.BoxGeometry(width, height, depth), x, height / 2, z, turn);
+		// A four-sided roof, and a door frame and a step to give the wall creases.
+		add(new THREE.ConeGeometry(Math.hypot(width, depth) * 0.62, height * 0.6, 4), x, height * 1.3, z, turn + Math.PI / 4);
+		const forward = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn));
+		const front = forward.clone().multiplyScalar(depth / 2 + 0.06);
+		add(new THREE.BoxGeometry(1.1, 2, 0.12), x + front.x, 1, z + front.z, turn);
+		const step = forward.clone().multiplyScalar(depth / 2 + 0.45);
+		add(new THREE.BoxGeometry(1.6, 0.2, 0.8), x + step.x, 0.1, z + step.z, turn);
+	};
+	house(-4.5, -3, 4, 3.4, 2.8, 0.25);
+	house(3.6, -4.2, 3.4, 3, 2.6, -0.35);
+	house(8.5, 1.5, 3, 3.6, 3.2, -1.2);
+
+	const tree = (x, z, height) => {
+		add(new THREE.CylinderGeometry(0.16, 0.22, height * 0.45, 7), x, height * 0.225, z);
+		add(new THREE.ConeGeometry(height * 0.32, height * 0.5, 7), x, height * 0.6, z, random());
+		add(new THREE.ConeGeometry(height * 0.24, height * 0.4, 7), x, height * 0.85, z, random());
+	};
+	for (let i = 0; i < 9; i++) tree(-9 + random() * 18, -8 + random() * 3, 2.6 + random() * 1.6);
+	tree(-1.2, 1.4, 3.2);
+	tree(5.4, 2.8, 2.4);
+
+	// A picket fence: thin posts close together in front of everything else.
+	for (let i = 0; i < 22; i++) add(new THREE.BoxGeometry(0.09, 0.9, 0.05), -5.5 + i * 0.26, 0.45, 3.1);
+	for (const y of [0.25, 0.7]) add(new THREE.BoxGeometry(5.6, 0.07, 0.04), -2.77, y, 3.06);
+
+	// Crates and barrels, some stacked, some leaning.
+	add(new THREE.BoxGeometry(0.9, 0.9, 0.9), 1.2, 0.45, 1.6, 0.3);
+	add(new THREE.BoxGeometry(0.9, 0.9, 0.9), 2.15, 0.45, 1.5, -0.1);
+	add(new THREE.BoxGeometry(0.7, 0.7, 0.7), 1.65, 1.25, 1.55, 0.7);
+	add(new THREE.CylinderGeometry(0.38, 0.38, 1, 12), 3.2, 0.5, 2.2);
+	add(new THREE.CylinderGeometry(0.38, 0.38, 1, 12), 3.7, 0.38, 1.5, 0, 0, Math.PI / 2);
+
+	// Figures: a body, a head, arms and legs.
+	const figure = (x, z, turn) => {
+		add(new THREE.CapsuleGeometry(0.22, 0.5, 4, 10), x, 1.05, z, turn);
+		add(new THREE.SphereGeometry(0.2, 12, 8), x, 1.72, z);
+		for (const side of [-1, 1]) {
+			const across = new THREE.Vector3(Math.cos(turn), 0, -Math.sin(turn)).multiplyScalar(side);
+			add(new THREE.CapsuleGeometry(0.08, 0.5, 3, 8), x + across.x * 0.32, 1.05, z + across.z * 0.32, turn, 0, side * 0.2);
+			add(new THREE.CapsuleGeometry(0.1, 0.5, 3, 8), x + across.x * 0.13, 0.36, z + across.z * 0.13, turn);
+		}
+	};
+	figure(-0.2, 3.9, 0.4);
+	figure(0.7, 4.3, -0.9);
+	figure(4.6, 4.1, 2.4);
+
+	// A well: a ring, two posts and a beam.
+	add(new THREE.TorusGeometry(0.75, 0.18, 8, 14), -2.6, 0.45, 5.2, 0, Math.PI / 2);
+	add(new THREE.CylinderGeometry(0.75, 0.75, 0.45, 14, 1, true), -2.6, 0.22, 5.2);
+	for (const side of [-1, 1]) add(new THREE.BoxGeometry(0.1, 1.7, 0.1), -2.6 + side * 0.8, 0.85, 5.2);
+	add(new THREE.BoxGeometry(1.8, 0.1, 0.1), -2.6, 1.7, 5.2);
+
+	return mergeGeometries(geometries);
+}
+
+/** A box the evaluation moves across the simple scene and the village, a metre above nothing. */
+export const MOVER = {
+	y: 0.8,
+	z: 3.4,
+	build: () => prepareGeometry(new THREE.BoxGeometry(0.8, 1.6, 0.5), new THREE.Matrix4()),
+};
+
 export const SCENES = {
 	sponza: {
 		label: 'Sponza',
@@ -79,5 +165,13 @@ export const SCENES = {
 		target: [0.6, 0.9, 0],
 		radius: 1,
 		crop: [150, 380, 320, 180],
+	},
+	village: {
+		label: 'Village',
+		build: buildVillage,
+		position: [1.4, 2.6, 9.2],
+		target: [0.4, 0.9, 0.5],
+		radius: 1,
+		crop: [300, 300, 320, 180],
 	},
 };
