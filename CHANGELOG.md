@@ -10,6 +10,7 @@
 - A sample on the background or off the screen no longer occludes geometry near the camera.
 - The centre normal blends its two depth slopes by how well each continues the surface, which removes streaks on curved surfaces.
 - The upsample weighs half-size pixels by surface plane instead of depth, so silhouettes and steep surfaces stay clean.
+- `resolutionScale` is a share of the picture's size, the target the occlusion is drawn for or the canvas, and never above the depth texture's. A scene pass drawn at half the picture's size (dynamic resolution) was halved again and came out blocky; its error falls 22%.
 - `occlusion()` returns the occlusion upsampled in the consumer's shader, with no pass of its own. `getTextureNode()` still gives a full-size texture.
 - `intensity` is an exponent on the result.
 - Removed: `temporalBlend` and `filterNormalSensitivity`.

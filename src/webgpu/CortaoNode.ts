@@ -16,7 +16,7 @@
 // - It reads only a depth texture; normals are rebuilt from depth.
 // - The packed buffer has the reference's layout, linear depth and a 10-bit
 //   normal in one 32-bit value, but no mip chain.
-// - It draws at a fraction of the depth texture's size (`resolutionScale`).
+// - It draws at a fraction of the picture's size (`resolutionScale`), and never above the depth texture's.
 // - The reference leaves its noise to the host's temporal antialiasing. Here
 //   each pixel takes its random numbers from a 4x4 tile, and a 4x4 box over
 //   pixels of the same surface follows, so every pixel averages the same
@@ -108,6 +108,7 @@ type Vec3 = Node<'vec3'>;
 type IVec2 = Node<'ivec2'>;
 
 const drawingBufferSize = new THREE.Vector2();
+const pictureSize = new THREE.Vector2();
 // Undefined until the first draw, as three's own effects pass it.
 let rendererState = undefined as unknown as RendererState;
 
@@ -199,7 +200,7 @@ function tileIndex(pixel: IVec2): Node<'int'> {
 /**
  * Ambient occlusion from a scene pass's depth: 1 where nothing is occluded.
  * It draws while `enabled`, before the frame, at `resolutionScale` of the
- * depth texture's size: pack, occlusion, box, smoothing and, while `temporal`,
+ * picture's size: pack, occlusion, box, smoothing and, while `temporal`,
  * the average over time. Perspective and orthographic cameras, ordinary and
  * reversed depth.
  *
@@ -231,7 +232,12 @@ export class CortaoNode extends THREE.Node<'float'> {
 	 * more darkens it for a stylized look.
 	 */
 	public readonly intensity = TSL.uniform(1);
-	/** The occlusion's size as a fraction of the depth texture's; 0.5 is a quarter of the pixels. */
+	/**
+	 * The occlusion's size as a fraction of the picture's, the target it is
+	 * drawn for or the canvas; 0.5 is a quarter of the pixels. It is never above
+	 * the depth texture's size, so a scene drawn below the picture's size
+	 * (dynamic resolution) is not made smaller again.
+	 */
 	public resolutionScale = 0.5;
 	/**
 	 * Whether frames are averaged over time. Every frame then samples a
@@ -919,12 +925,18 @@ export class CortaoNode extends THREE.Node<'float'> {
 			return undefined;
 		}
 
-		// The scene's own size, which may be below the drawing buffer's (dynamic resolution).
+		// The picture's size: the target this draw is for, or the canvas.
+		const target = renderer.getRenderTarget();
+		const picture = target ? pictureSize.set(target.width, target.height) : renderer.getDrawingBufferSize(pictureSize);
+		// The scene's own size, which may be below the picture's (dynamic resolution).
 		const depth = this.depthNode.value.image as { width?: number; height?: number } | undefined;
-		const full =
-			depth?.width && depth.height ? drawingBufferSize.set(depth.width, depth.height) : renderer.getDrawingBufferSize(drawingBufferSize);
+		const full = depth?.width && depth.height ? drawingBufferSize.set(depth.width, depth.height) : drawingBufferSize.copy(picture);
+		// A share of the picture, and no more than the scene has: a scene drawn smaller is not made smaller again.
 		const scale = THREE.MathUtils.clamp(this.resolutionScale, 0.25, 1);
-		this.setSize(Math.max(1, Math.round(full.x * scale)), Math.max(1, Math.round(full.y * scale)));
+		this.setSize(
+			THREE.MathUtils.clamp(Math.round(picture.x * scale), 1, full.x),
+			THREE.MathUtils.clamp(Math.round(picture.y * scale), 1, full.y),
+		);
 		this.fullSize.copy(full);
 		if (this.outputTarget && (this.outputTarget.width !== full.x || this.outputTarget.height !== full.y))
 			this.outputTarget.setSize(full.x, full.y);

@@ -8,6 +8,8 @@
 // `backend=webgl` draws with the WebGL 2 backend, `reversed=1` with a reversed
 // depth buffer, `ortho=1` with an orthographic camera that shows what the
 // perspective one does at the target's distance.
+// `samples=4` multisamples the scene pass, and `passScale=0.5` draws it at half
+// the picture's size, as dynamic resolution does.
 
 import { CortaoNode } from 'cortao.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
@@ -24,6 +26,8 @@ const config = SCENES[sceneName];
 const webgl = query.get('backend') === 'webgl';
 const reversed = query.get('reversed') === '1';
 const orthographic = query.get('ortho') === '1';
+const samples = Number(query.get('samples') ?? 0);
+const passScale = Number(query.get('passScale') ?? 1);
 
 const lab = { status: 'loading', error: null, width: WIDTH, height: HEIGHT };
 window.lab = lab;
@@ -74,7 +78,8 @@ try {
 	};
 	setCamera(config.position, config.target);
 
-	const scenePass = pass(scene, camera);
+	const scenePass = pass(scene, camera, { samples });
+	scenePass.setResolutionScale(passScale);
 	const depth = scenePass.getTextureNode('depth');
 	const color = scenePass.getTextureNode();
 	const pipeline = new THREE.RenderPipeline(renderer);

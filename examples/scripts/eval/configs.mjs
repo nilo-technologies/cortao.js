@@ -15,6 +15,7 @@ export const CONFIGS = {
 	'cortao-16-single': { method: 'cortao', options: { sampleCount: 16, temporal: false } },
 	'cortao-8-full': { method: 'cortao', options: { sampleCount: 8, resolutionScale: 1 } },
 	'cortao-16-full': { method: 'cortao', options: { sampleCount: 16, resolutionScale: 1 } },
+	'cortao-16-three-quarters': { method: 'cortao', options: { sampleCount: 16, resolutionScale: 0.75 } },
 	// Brought to full size in the shader that uses it, without a pass of its own.
 	'cortao-4-inline': { method: 'cortao', options: { sampleCount: 4, inline: true } },
 	'cortao-8-inline': { method: 'cortao', options: { sampleCount: 8, inline: true } },

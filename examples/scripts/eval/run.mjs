@@ -5,6 +5,10 @@
 //
 //   pnpm --filter @cortao/examples evaluate -- [--scene simple,village] [--config cortao-8,gtao-32]
 //       [--size 960x540] [--radius 1] [--rays 512] [--skip time,motion,mover] [--tag name]
+//       [--backend webgl] [--reversed] [--ortho] [--samples 4] [--pass-scale 0.5]
+//
+// The last five choose the backend, a reversed depth buffer, an orthographic
+// camera, a multisampled scene pass and a scene pass drawn below the picture's size.
 //
 // Times are wall-clock milliseconds per frame with the device drained before
 // and after, less the same scene without occlusion. On a software rasterizer
@@ -33,6 +37,8 @@ const { values: flags } = parseArgs({
 		backend: { type: 'string', default: 'webgpu' },
 		reversed: { type: 'boolean', default: false },
 		ortho: { type: 'boolean', default: false },
+		samples: { type: 'string', default: '0' },
+		'pass-scale': { type: 'string', default: '1' },
 	},
 });
 const [WIDTH, HEIGHT] = flags.size.split('x').map(Number);
@@ -179,7 +185,7 @@ try {
 		});
 		page.on('pageerror', (error) => console.log('[pageerror]', error.message));
 		await page.goto(
-			`http://127.0.0.1:${flags.port}/eval.html?scene=${sceneName}&w=${WIDTH}&h=${HEIGHT}&backend=${flags.backend}&reversed=${flags.reversed ? 1 : 0}&ortho=${flags.ortho ? 1 : 0}`,
+			`http://127.0.0.1:${flags.port}/eval.html?scene=${sceneName}&w=${WIDTH}&h=${HEIGHT}&backend=${flags.backend}&reversed=${flags.reversed ? 1 : 0}&ortho=${flags.ortho ? 1 : 0}&samples=${flags.samples}&passScale=${flags['pass-scale']}`,
 		);
 		await page.waitForFunction(() => window.lab?.status === 'ready' || window.lab?.status === 'failed', null, { timeout: 180_000 });
 		const state = await page.evaluate(() => ({ error: window.lab.error, config: window.lab.config }));

@@ -11,7 +11,7 @@ type Float = Node<'float'>;
 /**
  * Ambient occlusion from a scene pass's depth: 1 where nothing is occluded.
  * It draws while `enabled`, before the frame, at `resolutionScale` of the
- * depth texture's size: pack, occlusion, box, smoothing and, while `temporal`,
+ * picture's size: pack, occlusion, box, smoothing and, while `temporal`,
  * the average over time. Perspective and orthographic cameras, ordinary and
  * reversed depth.
  *
@@ -42,7 +42,12 @@ export declare class CortaoNode extends THREE.Node<'float'> {
      * more darkens it for a stylized look.
      */
     readonly intensity: THREE.UniformNode<"float", number>;
-    /** The occlusion's size as a fraction of the depth texture's; 0.5 is a quarter of the pixels. */
+    /**
+     * The occlusion's size as a fraction of the picture's, the target it is
+     * drawn for or the canvas; 0.5 is a quarter of the pixels. It is never above
+     * the depth texture's size, so a scene drawn below the picture's size
+     * (dynamic resolution) is not made smaller again.
+     */
     resolutionScale: number;
     /**
      * Whether frames are averaged over time. Every frame then samples a
