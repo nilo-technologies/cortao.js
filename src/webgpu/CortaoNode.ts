@@ -585,16 +585,27 @@ export class CortaoNode extends THREE.Node<'float'> {
 			const rayBits = TSL.uint(0).toVar();
 			// How strongly samples gather at the center.
 			const skew = 3.5;
+			// Each sample's ring of the spiral: where it starts, how far it reaches, and its share of the disc.
+			const rings: THREE.Vector4[] = [];
+			const weights: number[] = [];
 			for (let i = 0; i < sampleCount; i++) {
 				const angle = i * GOLDEN_ANGLE;
 				const innerRadius = i === 0 ? 0 : (i / sampleCount) ** (skew * 0.5);
 				const outerRadius = ((i + 1) / sampleCount) ** (skew * 0.5);
-				const sampleWeight = Math.sqrt(outerRadius * outerRadius - innerRadius * innerRadius);
-				const spiral = new THREE.Vector2(Math.cos(angle), Math.sin(angle));
-				const inner = spiral.clone().multiplyScalar(innerRadius);
-				const span = spiral.clone().multiplyScalar(outerRadius - innerRadius);
+				const span = outerRadius - innerRadius;
+				rings.push(
+					new THREE.Vector4(Math.cos(angle) * innerRadius, Math.sin(angle) * innerRadius, Math.cos(angle) * span, Math.sin(angle) * span),
+				);
+				weights.push(Math.sqrt(outerRadius * outerRadius - innerRadius * innerRadius));
+			}
+			const ringArray = TSL.uniformArray(rings);
+			const weightArray = TSL.uniformArray(weights, 'float');
+			// One loop in the shader, not a copy of its body for every sample: the shader compiles in a fraction of the time.
+			TSL.Loop(sampleCount, ({ i }) => {
+				const ring = (ringArray.element(i) as unknown as Node<'vec4'>).toConst();
+				const sampleWeight = (weightArray.element(i) as unknown as Float).toConst();
 
-				const offset = TSL.vec2(span).mul(offsetDither).add(TSL.vec2(inner)).toConst();
+				const offset = ring.zw.mul(offsetDither).add(ring.xy).toConst();
 				const projected = column0.mul(offset.x).add(column1.mul(offset.y)).add(column2).toConst();
 				const sampleUv = (perspective ? projected.xy.div(projected.z) : projected.xy).toConst();
 				const fromMiddle = sampleUv.sub(0.5).abs().toConst();
@@ -637,7 +648,7 @@ export class CortaoNode extends THREE.Node<'float'> {
 					// The sphere map has no entry for the direction straight down.
 					rayBits.assign(rayBits.bitOr(hemisphere.z.greaterThan(-0.99).select(blocked, TSL.uint(0))));
 				});
-			}
+			});
 
 			result.x.assign(TSL.float(1).sub(TSL.float(TSL.countOneBits(rayBits) as unknown as Node<'uint'>).div(RAY_COUNT)));
 		});
