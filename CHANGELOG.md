@@ -11,6 +11,7 @@
 - The centre normal blends its two depth slopes by how well each continues the surface, which removes streaks on curved surfaces.
 - The upsample weighs half-size pixels by surface plane instead of depth, so silhouettes and steep surfaces stay clean.
 - `resolutionScale` is a share of the picture's size, the target the occlusion is drawn for or the canvas, and never above the depth texture's. A scene pass drawn at half the picture's size (dynamic resolution) was halved again and came out blocky; its error falls 22%.
+- A host that compiles pipelines in the background leaves out the draws of a pipeline that is not ready. Until all the node's passes draw, the node shows no occlusion, and its history starts from the first frame they all drew. Before, the passes that drew alone left a blocky picture that took the history some frames to lose.
 - `occlusion()` returns the occlusion upsampled in the consumer's shader, with no pass of its own. `getTextureNode()` still gives a full-size texture.
 - `intensity` is an exponent on the result.
 - Removed: `temporalBlend` and `filterNormalSensitivity`.

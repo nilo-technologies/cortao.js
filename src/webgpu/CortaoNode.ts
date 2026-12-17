@@ -964,16 +964,29 @@ export class CortaoNode extends THREE.Node<'float'> {
 		];
 		if (temporal) passes.push([this.temporalMaterial, history]);
 		if (this.outputTarget) passes.push([this.upsampleMaterial, this.outputTarget]);
+		// A host that compiles pipelines in the background leaves out a draw whose pipeline is not ready yet.
+		const counted = renderer.info.render;
+		let whole = true;
 		for (const [material, target] of passes) {
+			const calls = counted.drawCalls;
 			renderer.setRenderTarget(target);
 			this.quads.get(material)?.render(renderer);
+			if (counted.drawCalls === calls) whole = false;
+		}
+		if (!whole) {
+			// Some passes without the others make a picture of no surface: nothing is occluded until all of them draw.
+			for (const target of [temporal ? history : this.smoothedTarget, this.outputTarget]) {
+				if (!target) continue;
+				renderer.setRenderTarget(target);
+				renderer.clear();
+			}
 		}
 		THREE.RendererUtils.restoreRendererState(renderer, rendererState);
 
 		// What the next frame needs of this one.
 		this.previousView.copy(camera.matrixWorld).invert();
 		this.previousProjectionParams.value.copy(this.projectionParams.value);
-		this.historyValid = temporal;
+		this.historyValid = temporal && whole;
 		if (temporal) this.historyIndex = 1 - this.historyIndex;
 		return undefined;
 	}

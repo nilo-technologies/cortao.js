@@ -78,7 +78,7 @@ The times below are **wall clock milliseconds per frame on a software rasterizer
 | CortaoNode 32 samples | 0.0042 | 0.0041 | 0.0038 | 0.0027 | 0.0003 | 179 |
 | CortaoNode 16 samples, `resolutionScale` 1 | 0.0038 | 0.0037 | 0.0034 | 0.0023 | 0.0004 | 437 |
 
-`evaluate --backend webgl`, `--reversed`, `--ortho` and `--samples 4` run the same comparison on the WebGL2 backend, with a reversed depth buffer, with an orthographic camera and with a multisampled scene pass; the node's error is the same within 5% in each. `--pass-scale 0.5` draws the scene pass at half the picture's size.
+`evaluate --backend webgl`, `--reversed`, `--ortho` and `--samples 4` run the same comparison on the WebGL2 backend, with a reversed depth buffer, with an orthographic camera and with a multisampled scene pass; the node's error is the same within 5% in each. `--pass-scale 0.5` draws the scene pass at half the picture's size. `eval.html?lazy=5` leaves out each new pipeline's draws for a few frames, as a host does that compiles pipelines in the background.
 
 ### WebGL pass
 

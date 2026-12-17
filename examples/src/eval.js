@@ -10,6 +10,8 @@
 // perspective one does at the target's distance.
 // `samples=4` multisamples the scene pass, and `passScale=0.5` draws it at half
 // the picture's size, as dynamic resolution does.
+// `lazy=5` leaves out each new pipeline's draws for one to five frames, as a
+// host does that compiles pipelines in the background.
 
 import { CortaoNode } from 'cortao.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
@@ -28,6 +30,7 @@ const reversed = query.get('reversed') === '1';
 const orthographic = query.get('ortho') === '1';
 const samples = Number(query.get('samples') ?? 0);
 const passScale = Number(query.get('passScale') ?? 1);
+const lazy = Number(query.get('lazy') ?? 0);
 
 const lab = { status: 'loading', error: null, width: WIDTH, height: HEIGHT };
 window.lab = lab;
@@ -44,6 +47,23 @@ try {
 	renderer.setSize(WIDTH, HEIGHT);
 	document.body.append(renderer.domElement);
 	await renderer.init();
+	if (lazy > 0) {
+		// As a host that compiles pipelines in the background: each new pipeline is ready some draws after it was first asked for, and its draws are left out until then.
+		const pipelines = renderer._pipelines;
+		const isReady = pipelines.isReady.bind(pipelines);
+		const asked = new WeakMap();
+		let order = 0;
+		pipelines.isReady = (renderObject) => {
+			let wait = asked.get(renderObject);
+			if (wait === undefined) wait = { left: 1 + ((order++ * 3) % lazy) };
+			asked.set(renderObject, wait);
+			if (wait.left > 0) {
+				wait.left--;
+				return false;
+			}
+			return isReady(renderObject);
+		};
+	}
 
 	const scene = new THREE.Scene();
 	scene.background = new THREE.Color(0xb8c4d0);
